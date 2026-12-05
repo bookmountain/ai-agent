@@ -1,161 +1,241 @@
-# AI Agent Development
+# AI Agent
 
-A learning project I completed working through a comprehensive AI development course. Built two AI applications from scratch using Java/Spring AI — a conversational chatbot with a custom knowledge base, and an autonomous agent that plans and executes tasks. Both are accessible through a Vue 3 web interface.
+AI application suite built with Spring AI: a RAG-powered relationship coach and an autonomous ReAct agent, with a Vue 3 frontend and a standalone MCP server.
 
-**Live demo:** https://ai-agent.bookmountain.work
+**Live Demo:** https://ai-agent.bookmountain.work
 
----
+<p>
+  <img alt="Java 21" src="https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white" />
+  <img alt="Spring Boot" src="https://img.shields.io/badge/Spring_Boot-3.5-6DB33F?logo=springboot&logoColor=white" />
+  <img alt="Spring AI" src="https://img.shields.io/badge/Spring_AI-1.1-6DB33F?logo=spring&logoColor=white" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white" />
+  <img alt="MCP" src="https://img.shields.io/badge/MCP-server_%2B_client-black" />
+  <img alt="Vue 3" src="https://img.shields.io/badge/Vue-3-42B883?logo=vuedotjs&logoColor=white" />
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" />
+</p>
 
-## What I Built
+## Applications
 
-**AI Love Coach** — a multi-turn conversational AI that retrieves answers from a custom knowledge base, calls external tools (map services, web search), and integrates with MCP services. Users can ask questions and the system searches relevant documents before responding rather than relying purely on the model's training data. Responses stream in real time via SSE.
+### AI Love Coach
+Conversational assistant for relationship advice.
 
-**Super Agent (OpenManus)** — an autonomous agent based on the ReAct pattern. Give it a goal, it figures out the steps, calls the necessary tools, handles failures, and generates a final report. The UI separates the agent's internal reasoning steps from its final answers, so you can follow its thought process as it works.
+- Multi-turn chat with persistent conversation memory
+- RAG over a curated knowledge base in PostgreSQL + pgvector
+- Tool calling and MCP tool integration
+- Structured report output (`LoveReport`)
+- Real-time streaming over SSE
 
-**Web UI** — a Vue 3 single-page app with two chat interfaces. Both use Server-Sent Events for streaming so responses appear token by token rather than waiting for the full reply.
+### Super Agent (OpenManus)
+Autonomous agent that plans and executes multi-step tasks.
+
+- ReAct reasoning loop with step limit and termination control
+- Web search, web scraping, file I/O, resource download, terminal and PDF generation tools
+- Step-by-step progress streamed to the UI, with reasoning and final answer shown separately
+
+### Image Search MCP Server
+Standalone Spring AI MCP server exposing a Pexels image-search tool over **stdio** and **SSE**.
+
+## Architecture
+
+### System Overview
 
 ```mermaid
-graph TD
-    User([User])
-    FE[Vue 3 Frontend\nai-agent.bookmountain.work]
-
-    User --> FE
-    FE -->|SSE stream| AiLoveMaster
-    FE -->|SSE stream| OpenManus
-
-    subgraph AiLoveMaster[AI Love Coach]
-        Chat[Conversation Manager]
-        Memory[Chat Memory]
-        Chat <--> Memory
-    end
-
-    subgraph OpenManus[OpenManus Agent]
-        Planner[ReAct Planner]
-        Executor[Tool Executor]
-        Planner -->|call tool| Executor
-        Executor -->|result| Planner
-    end
-
-    AiLoveMaster -->|query| RAG
-    AiLoveMaster -->|prompt + context| LLM
-    OpenManus -->|prompt + tool results| LLM
-
-    subgraph RAG[Knowledge Base]
-        VectorDB[(PGVector)]
-        Retriever[Similarity Search]
-        VectorDB --> Retriever
-    end
-
-    AiLoveMaster --> Tools
-    OpenManus --> Tools
-    AiLoveMaster -->|standardized calls| MCP[MCP Services]
-
-    subgraph Tools[Tools]
-        Search[Web Search]
-        Maps[Map API]
-        PDF[PDF Generator]
-        Scraper[Web Scraper]
-    end
-
-    LLM[LLM\nQwen / OpenAI / Ollama]
+flowchart LR
+    client[Vue 3 Frontend] -->|SSE| api[Spring Boot Backend]
+    api --> llm[Qwen / DashScope]
+    api --> pg[(PostgreSQL + pgvector)]
+    api --> mcp[MCP Server]
 ```
 
----
+### AI Love Coach
+
+```mermaid
+flowchart TD
+    msg[User Message] --> memory[Chat Memory]
+    memory --> rag[RAG Retrieval]
+    rag --> tools[Tools / MCP]
+    tools --> llm[LLM]
+    llm --> reply[Streamed Reply]
+```
+
+### Super Agent
+
+```mermaid
+flowchart TD
+    goal[User Goal] --> think[Think]
+    think -->|tool needed| act[Act: Call Tools]
+    act --> observe[Observe Result]
+    observe --> think
+    think -->|done| answer[Final Answer]
+```
 
 ## Tech Stack
 
-**Backend**
-- Java 21 + Spring Boot 3
-- Spring AI (LLM integration, RAG, tool calling, MCP client)
-- PostgreSQL + pgvector (vector database)
-- Ollama (local model deployment)
-- Jsoup (web scraping), iText (PDF generation)
-- External APIs: SearchAPI, Pexels, Amap
+| Layer | Technologies |
+| --- | --- |
+| AI | Spring AI 1.1 (ChatClient, Advisors, ChatMemory, Structured Output, RAG, Tool Calling, MCP), Spring AI Alibaba |
+| Models | Qwen `qwen-max`, `text-embedding-v4` (DashScope, OpenAI-compatible), Ollama |
+| Backend | Java 21, Spring Boot 3.5, Reactor, SseEmitter, Knife4j, Hutool, Lombok |
+| Data | PostgreSQL + pgvector (HNSW, cosine), Kryo |
+| Tools | Jsoup, iText, SearchAPI, Pexels |
+| Frontend | Vue 3, TypeScript, Vite, Element Plus, Pinia, Vue Router, Axios |
+| DevOps | Docker, Docker Compose, Nginx, GitHub Actions (self-hosted runner), Cloudflare Tunnel |
 
-**Frontend**
-- Vue 3 + Vite
-- Element Plus (component library)
-- Pinia (state management)
-- Vue Router
-- Server-Sent Events for streaming
+## Engineering Highlights
 
-**Infrastructure**
-- Docker + Docker Compose
-- GitHub Actions (self-hosted runner)
-- Cloudflare tunnel
+### Chat and Memory
+- **Persistent memory**: custom `ChatMemory` implementation storing each conversation as a Kryo-serialized file, so conversations survive restarts ([`FileBasedChatMemory`](src/main/java/com/book/aiagent/chatmemory/FileBasedChatMemory.java)).
+- **Custom advisors**: request/response logging advisor and a Re-Reading (Re2) advisor ([`advisor/`](src/main/java/com/book/aiagent/advisor)).
+- **Structured output**: model responses mapped directly to Java records.
+- **Multiple streaming styles**: `Flux<String>`, `Flux<ServerSentEvent>` and `SseEmitter` endpoints.
 
----
+### RAG
+
+**Ingestion**
+
+```mermaid
+flowchart LR
+    docs[Markdown Docs] --> reader[Reader + Metadata]
+    reader --> split[Splitter]
+    split --> embed[Embedding]
+    embed --> pg[(pgvector)]
+```
+
+**Retrieval**
+
+```mermaid
+flowchart LR
+    q[Question] --> rewrite[Query Rewriter]
+    rewrite --> search[Filtered Search]
+    search --> aug[Query Augmenter]
+    aug --> llm[LLM]
+```
+
+- **Document loading** with `MarkdownDocumentReader` and per-document `status` metadata derived from file names
+- **Metadata filtering**: retrieval scoped by relationship status (top-k 3, similarity threshold 0.5)
+- **Query rewriting** before retrieval (`RewriteQueryTransformer`)
+- **Empty-context handling** via `ContextualQueryAugmenter` to keep answers on topic and avoid hallucination
+- **Keyword enrichment** and custom token splitting
+- **pgvector store** with HNSW index, cosine distance, 1024-dim embeddings, and configurable idempotent seeding
+- Alternative retrieval setups: in-memory vector store, DashScope cloud knowledge base, multi-query expansion
+
+### Tool Calling
+| Tool | Purpose |
+| --- | --- |
+| `WebSearchTool` | Google search via SearchAPI |
+| `WebScrapingTool` | Page scraping with Jsoup |
+| `FileOperationTool` | Sandboxed file read / write |
+| `ResourceDownloadTool` | Download files from URLs |
+| `TerminalOperationTool` | Execute shell commands |
+| `PDFGenerationTool` | PDF generation with iText (CJK fonts) |
+| `TerminateTool` | Signal task completion |
+
+All tools are registered centrally in [`ToolRegistration`](src/main/java/com/book/aiagent/tools/ToolRegistration.java) and covered by unit tests.
+
+### Agent Framework
+```mermaid
+classDiagram
+    BaseAgent <|-- ReActAgent
+    ReActAgent <|-- ToolCallAgent
+    ToolCallAgent <|-- OpenManus
+    class BaseAgent {
+      state
+      maxSteps
+      run()
+      runStream()
+    }
+    class ReActAgent {
+      think()
+      act()
+    }
+    class ToolCallAgent {
+      ToolCallingManager
+    }
+    class OpenManus {
+      prompts
+      tools
+    }
+```
+
+- **Layered design**: state machine and step loop → ReAct think/act → tool execution → concrete agent
+- **Manual tool execution**: Spring AI's internal tool execution disabled; tools run through `ToolCallingManager` for full control of history, streaming and termination
+- **Streaming**: async step loop pushing results to `SseEmitter`, with timeout and cleanup handling
+- **Robust termination**: final response captured from the model, internal terminate output filtered, step failures isolated, explicit `[DONE]` event
+
+### MCP
+- Standalone MCP server built with the Spring AI MCP server starter, supporting stdio and SSE transports
+- MCP client integration through `ToolCallbackProvider`
+
+## Project Structure
+
+```
+├── src/main/java/com/book/aiagent/
+│   ├── LoveApp.java       AI Love Coach
+│   ├── agent/             agent framework and OpenManus
+│   ├── advisor/           custom advisors
+│   ├── chatmemory/        file-based chat memory
+│   ├── rag/               document loading, vector stores, retrieval
+│   ├── tools/             tool implementations
+│   ├── controller/        REST and SSE endpoints
+│   └── demo/              model invocation and RAG examples
+├── src/main/resources/document/   knowledge base
+├── ai-image-search-mcp-server/    MCP server
+├── ai-agent-frontend/             Vue 3 frontend
+├── Dockerfile
+└── docker-compose.yml
+```
 
 ## Getting Started
 
-**Requirements:** Java 21+, PostgreSQL 14+ with pgvector extension, Maven, Node.js 20+
+### Prerequisites
+- Java 21, Maven, Node.js 20+
+- PostgreSQL 14+ with pgvector
+- DashScope API key (or any OpenAI-compatible endpoint)
+- SearchAPI key
+
+### Run
 
 ```bash
 git clone https://github.com/bookmountain/ai-agent.git
 cd ai-agent
 
-# Copy and fill in your API keys and DB connection
-cp src/main/resources/application-prod.yaml src/main/resources/application-local.yaml
-# Edit application-local.yaml with real values
+# configure src/main/resources/application-local.yaml
+# (API key, datasource, search-api.api-key)
+# set app.rag.pgvector.seed-on-startup: true on first run
 
-# Run the backend
-mvn spring-boot:run
+./mvnw spring-boot:run          # http://localhost:8123/api, docs at /api/doc.html
 
-# Run the frontend (separate terminal)
 cd ai-agent-frontend
 npm install
-npm run dev
+npm run dev                     # http://localhost:3000
 ```
 
-- Frontend: http://localhost:3000
-- API docs (Knife4j): http://localhost:8123/api/doc.html
+### MCP server
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the full homelab deployment guide.
+```bash
+cd ai-image-search-mcp-server
+./mvnw spring-boot:run -Dspring-boot.run.profiles=sse
+```
 
----
+## Deployment
 
-## What I Learned
-
-- How RAG actually works in practice — chunking documents, embedding them, and searching by vector similarity before passing context to the LLM
-- Spring AI's abstractions for LLM integration, conversation memory, and structured output
-- Tool calling patterns — defining tools the model can request, executing them in the application layer, returning results
-- MCP protocol for standardized service integration
-- How the ReAct pattern works for autonomous agent reasoning
-- SSE streaming from Spring Boot through nginx to a Vue frontend
-- Containerising a multi-service app with Docker Compose and wiring up CI/CD with a self-hosted GitHub Actions runner
-
-### RAG pipeline
+Self-hosted on a home-lab VM, exposed through Cloudflare Tunnel. Details in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ```mermaid
 flowchart LR
-    subgraph Ingestion[Document Ingestion - done once]
-        Docs[Raw Documents] --> Chunker[Chunker]
-        Chunker --> Embedder[Embedding Model]
-        Embedder --> VectorDB[(PGVector)]
-    end
-
-    subgraph QueryTime[Query Time - every request]
-        Q[User Question] --> QEmbed[Embedding Model]
-        QEmbed --> Search[Similarity Search]
-        VectorDB -.->|stored vectors| Search
-        Search --> Chunks[Relevant Chunks]
-        Chunks --> Prompt[Augmented Prompt]
-        Q --> Prompt
-        Prompt --> LLM[LLM]
-        LLM --> Answer[Answer]
-    end
+    user[Internet] --> cf[Cloudflare Tunnel]
+    cf --> nginx[Nginx]
+    nginx -->|/| spa[Vue SPA]
+    nginx -->|/api| backend[Spring Boot]
+    backend --> pg[(PostgreSQL)]
 ```
 
-### ReAct agent loop
+- Frontend and backend containers on a private Docker network; only Nginx exposed
+- SSE-friendly Nginx proxy (`proxy_buffering off`)
+- Production config read from environment variables
 
-```mermaid
-flowchart TD
-    Goal([User Goal]) --> Reason
+**CI/CD** ([`deploy.yml`](.github/workflows/deploy.yml)): push to `master` → self-hosted runner → `.env` generated from GitHub Secrets → `docker compose up --build -d` → `.env` removed.
 
-    Reason[Reason: what do I need next?]
-    Reason --> Act[Act: call a tool]
-    Act --> Observe[Observe: read the result]
-    Observe --> Check{Goal reached?}
-    Check -- No --> Reason
-    Check -- Yes --> Report([Generate final report])
-```
+## Acknowledgements
+
+Based on the AI agent course by [Yupi / CodeFather](https://www.codefather.cn/), with independent extensions including the agent termination and streaming fixes, frontend reasoning/answer separation, configurable pgvector seeding, and the Docker / Cloudflare Tunnel / GitHub Actions deployment.
